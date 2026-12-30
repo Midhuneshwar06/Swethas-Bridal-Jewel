@@ -30,7 +30,9 @@ Supabase files are in `backend/supabase/`:
 - `migrations/` - database schema and payment/storage migrations
 - `functions/` - Razorpay order and verification Edge Functions
 
-Supabase credentials belong in `frontend/.env`.
+Frontend-safe Supabase values belong in `frontend/.env`.
+
+Backend-only Supabase and Razorpay secrets belong in `backend/.env`.
 
 ## Vercel
 
