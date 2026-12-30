@@ -28,8 +28,24 @@ export const addProduct = async (product) => {
 
 export const removeProduct = async (id) => {
   if (!hasSupabaseConfig) return;
+  const { data: product, error: productError } = await supabase
+    .from("products")
+    .select("image")
+    .eq("id", id)
+    .maybeSingle();
+  if (productError) throw productError;
+
   const { error } = await supabase.from("products").delete().eq("id", id);
   if (error) throw error;
+
+  const publicPrefix = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/`;
+  if (product?.image?.startsWith(publicPrefix)) {
+    const path = product.image.slice(publicPrefix.length).split("?")[0];
+    const { error: storageError } = await supabase.storage
+      .from("product-images")
+      .remove([decodeURIComponent(path)]);
+    if (storageError) throw storageError;
+  }
 };
 
 export const updateProductCategory = async (fromCategory, toCategory) => {
