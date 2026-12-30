@@ -1,5 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const port = 4000;
 
@@ -7,7 +8,7 @@ const serverIsRunning = () =>
   new Promise((resolve) => {
     const request = http.get({ host: "localhost", port, path: "/" }, (response) => {
       response.resume();
-      resolve(response.statusCode >= 200 && response.statusCode < 500);
+      resolve(response.statusCode >= 200 && response.statusCode < 400);
     });
     request.on("error", () => resolve(false));
     request.setTimeout(800, () => {
@@ -21,9 +22,10 @@ if (await serverIsRunning()) {
   process.exit(0);
 }
 
+const viteBin = fileURLToPath(new URL("../../node_modules/vite/bin/vite.js", import.meta.url));
 const vite = spawn(
-  process.platform === "win32" ? "npm.cmd" : "npm",
-  ["run", "dev:raw", "--", "--port", String(port)],
+  process.execPath,
+  [viteBin, "--bypass-lock", "--port", String(port)],
   { stdio: "inherit", shell: false }
 );
 

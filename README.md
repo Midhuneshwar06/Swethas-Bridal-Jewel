@@ -1,26 +1,17 @@
 # Swetha's Bridal Jewels
 
-Luxury bridal jewelry storefront built with React, Vite, Tailwind CSS, and Supabase.
+This workspace is split into:
 
-## Features
+- `frontend/` - React/Vite storefront
+- `backend/` - Supabase migrations, Storage policies, and Edge Functions
 
-- Customer account creation and sign-in
-- Google OAuth
-- Admin accounts and inline jewelry management
-- General jewelry collection categories
-- Custom admin-created collection categories
-- Cart, wishlist, and order history
-- Razorpay checkout
-- Dark/light mode
-- Supabase Auth, database, Edge Functions, and storage
-
-## Development
+## Local development
 
 ```bash
 npm run dev
 ```
 
-The development server runs on:
+The frontend runs at:
 
 ```text
 http://localhost:4000/
@@ -32,14 +23,15 @@ http://localhost:4000/
 npm run build
 ```
 
-## Supabase
+## Backend
 
-Add Supabase values to `.env`:
+Supabase files are in `backend/supabase/`:
 
-```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-VITE_GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
-```
+- `migrations/` - database schema and payment/storage migrations
+- `functions/` - Razorpay order and verification Edge Functions
 
-Run Supabase migrations in SQL Editor, then deploy Edge Functions for Razorpay payment creation and verification.
+Supabase credentials belong in `frontend/.env`.
+
+## Vercel
+
+The root `vercel.json` builds the frontend from `frontend/` and serves `frontend/dist`.
