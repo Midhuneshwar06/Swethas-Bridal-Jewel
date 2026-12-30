@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AuthModal from "./AuthModal";
 import { getDemoSession, getSupabaseSession, onSupabaseAuthChange, signOutSupabase } from "./authService";
-import { loadProducts, addProduct, removeProduct, saveLocalProducts, updateProductCategory } from "./productService";
+import { loadProducts, addProduct, removeProduct, saveLocalProducts, updateProductCategory, uploadProductImage } from "./productService";
 import { loadCart, saveCart, loadWishlist, saveWishlist, createOrder, loadOrders } from "./commerceService";
 import { supabase, hasSupabaseConfig } from "./supabaseClient";
 
@@ -55,6 +55,8 @@ export default function App() {
   const [active,setActive]=useState(null);
   const [toast,setToast]=useState("");
   const [adminForm,setAdminForm]=useState({name:"",category:"Rings",price:"",material:"",image:"",description:""});
+  const [imageFile,setImageFile]=useState(null);
+  const [imagePreview,setImagePreview]=useState("");
   const userId=authUser?.id;
   const notify=(m)=>{setToast(m);setTimeout(()=>setToast(""),2300)};
   const dark=theme==="dark";
@@ -144,7 +146,20 @@ export default function App() {
       razorpay.open();
     }catch(e){notify(e.message);}
   };
-  const addJewelry=async(e)=>{e.preventDefault();try{const p={...adminForm,price:Number(adminForm.price),featured:false,rating:5,reviews:0,metals:["18k Yellow Gold"],sizes:["One Size"]};const saved=await addProduct(p);const n=[...products,saved];setProducts(n);saveLocalProducts(n);setAdminForm({name:"",category:"Rings",price:"",material:"",image:"",description:""});notify("Jewelry added")}catch(e){notify(e.message)}};
+  const addJewelry=async(e)=>{
+    e.preventDefault();
+    try{
+      let imageUrl=adminForm.image.trim();
+      if(imageFile) imageUrl=await uploadProductImage(imageFile);
+      if(!imageUrl) throw new Error("Upload an image or enter an image URL.");
+      const p={...adminForm,image:imageUrl,price:Number(adminForm.price),featured:false,rating:5,reviews:0,metals:["18k Yellow Gold"],sizes:["One Size"]};
+      const saved=await addProduct(p);
+      const n=[...products,saved];
+      setProducts(n);saveLocalProducts(n);
+      setAdminForm({name:"",category:"Rings",price:"",material:"",image:"",description:""});
+      setImageFile(null);setImagePreview("");notify("Jewelry added");
+    }catch(e){notify(e.message);}
+  };
   const removeJewelry=async(id)=>{try{await removeProduct(id);const n=products.filter((p)=>p.id!==id);setProducts(n);saveLocalProducts(n);notify("Jewelry removed")}catch(e){notify(e.message)}};
   const saveCategories=(next)=>{setCategories(next);localStorage.setItem(CATEGORY_KEY,JSON.stringify(next));};
   const addCategory=()=>{const name=newCategory.trim();if(!name)return;if(categories.some((c)=>c.toLowerCase()===name.toLowerCase())){notify("Category already exists");return;}saveCategories([...categories,name]);setNewCategory("");notify("Collection category added");};
@@ -211,7 +226,7 @@ export default function App() {
           </div>
         </section>
 
-        {authUser?.role==="admin"&&<section id="admin" className={`max-w-[1480px] mx-auto m-5 border p-6 sm:p-8 ${card}`}><p className="text-[#b18a42] uppercase tracking-[.22em] text-xs mb-2">Private controls</p><h2 className="text-3xl mb-6" style={{fontFamily:"Cormorant Garamond, serif"}}>Manage collection</h2><div className="grid sm:grid-cols-[1fr_auto] gap-3 mb-8"><input value={newCategory} onChange={(e)=>setNewCategory(e.target.value)} placeholder="New collection category" className={`border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/><button onClick={addCategory} className="bg-[#b18a42] text-white px-5 py-2.5 text-xs uppercase tracking-widest">Create Category</button></div><div className="flex flex-wrap gap-2 mb-8">{categories.slice(1).map((c)=><span key={c} className={`inline-flex items-center gap-2 border px-3 py-2 text-xs ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}>{c}<button onClick={()=>deleteCategory(c)} className="text-red-500" aria-label={`Delete ${c}`}>×</button></span>)}</div><form onSubmit={addJewelry} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">{["name","price","material","image","description"].map((k)=><label key={k} className="text-xs uppercase tracking-widest">{k}<input required value={adminForm[k]} onChange={(e)=>setAdminForm({...adminForm,[k]:e.target.value})} type={k==="price"?"number":"text"} className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/></label>)}<label className="text-xs uppercase tracking-widest">Category<select value={adminForm.category} onChange={(e)=>setAdminForm({...adminForm,category:e.target.value})} className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}>{categories.slice(1).map((c)=><option key={c} className={dark?"bg-[#111]":"bg-white"}>{c}</option>)}</select></label><button className="bg-[#b18a42] text-white py-3 self-end">Add jewelry</button></form><div className="space-y-2">{products.map((p)=><div key={p.id} className={`flex items-center gap-4 border p-3 ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}><img src={p.image} alt="" className="w-12 h-12 object-cover"/><b className="flex-1">{p.name}</b><span className="text-sm">{money(p.price)}</span><button onClick={()=>removeJewelry(p.id)} className="text-red-500 border border-red-500 px-3 py-1.5 text-xs uppercase">Remove</button></div>)}</div></section>}
+        {authUser?.role==="admin"&&<section id="admin" className={`max-w-[1480px] mx-auto m-5 border p-6 sm:p-8 ${card}`}><p className="text-[#b18a42] uppercase tracking-[.22em] text-xs mb-2">Private controls</p><h2 className="text-3xl mb-6" style={{fontFamily:"Cormorant Garamond, serif"}}>Manage collection</h2><div className="grid sm:grid-cols-[1fr_auto] gap-3 mb-8"><input value={newCategory} onChange={(e)=>setNewCategory(e.target.value)} placeholder="New collection category" className={`border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/><button onClick={addCategory} className="bg-[#b18a42] text-white px-5 py-2.5 text-xs uppercase tracking-widest">Create Category</button></div><div className="flex flex-wrap gap-2 mb-8">{categories.slice(1).map((c)=><span key={c} className={`inline-flex items-center gap-2 border px-3 py-2 text-xs ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}>{c}<button onClick={()=>deleteCategory(c)} className="text-red-500" aria-label={`Delete ${c}`}>×</button></span>)}</div><form onSubmit={addJewelry} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">{["name","price","material","description"].map((k)=><label key={k} className="text-xs uppercase tracking-widest">{k}<input required value={adminForm[k]} onChange={(e)=>setAdminForm({...adminForm,[k]:e.target.value})} type={k==="price"?"number":"text"} className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/></label>)}<label className="text-xs uppercase tracking-widest">Image URL<input value={adminForm.image} onChange={(e)=>setAdminForm({...adminForm,image:e.target.value})} placeholder="Optional when uploading" className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/></label><label className="text-xs uppercase tracking-widest">Upload Image<input type="file" accept="image/*" onChange={(e)=>{const file=e.target.files?.[0];setImageFile(file||null);setImagePreview(file?URL.createObjectURL(file):"")}} className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}/></label>{imagePreview&&<img src={imagePreview} alt="Product preview" className="w-full h-40 object-cover border"/>}<label className="text-xs uppercase tracking-widest">Category<select value={adminForm.category} onChange={(e)=>setAdminForm({...adminForm,category:e.target.value})} className={`mt-2 w-full border px-3 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}>{categories.slice(1).map((c)=><option key={c} className={dark?"bg-[#111]":"bg-white"}>{c}</option>)}</select></label><button className="bg-[#b18a42] text-white py-3 self-end">Add jewelry</button></form><div className="space-y-2">{products.map((p)=><div key={p.id} className={`flex items-center gap-4 border p-3 ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}><img src={p.image} alt="" className="w-12 h-12 object-cover"/><b className="flex-1">{p.name}</b><span className="text-sm">{money(p.price)}</span><button onClick={()=>removeJewelry(p.id)} className="text-red-500 border border-red-500 px-3 py-1.5 text-xs uppercase">Remove</button></div>)}</div></section>}
 
         <section id="collection" className="max-w-[1480px] mx-auto px-5 py-20">
           <div className="flex flex-wrap justify-between gap-5 mb-10"><div><p className="text-[#b18a42] uppercase tracking-[.24em] text-xs mb-2">The collection</p><h2 className="text-4xl sm:text-5xl" style={{fontFamily:"Cormorant Garamond, serif"}}>{category==="All"?"All pieces":category}</h2></div><select value={sort} onChange={(e)=>setSort(e.target.value)} className={`border px-4 py-2.5 bg-transparent ${dark?"border-[#34312b]":"border-[#e2dacd]"}`}><option value="featured" className={dark?"bg-[#111]":"bg-white"}>Featured</option><option value="rating" className={dark?"bg-[#111]":"bg-white"}>Top rated</option><option value="low" className={dark?"bg-[#111]":"bg-white"}>Price low to high</option><option value="high" className={dark?"bg-[#111]":"bg-white"}>Price high to low</option></select></div>

@@ -40,3 +40,22 @@ export const updateProductCategory = async (fromCategory, toCategory) => {
     .eq("category", fromCategory);
   if (error) throw error;
 };
+
+export const uploadProductImage = async (file) => {
+  if (!hasSupabaseConfig) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Image preview could not be read."));
+      reader.readAsDataURL(file);
+    });
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9.-]/g, "-");
+  const path = `${Date.now()}-${safeName}`;
+  const { error } = await supabase.storage
+    .from("product-images")
+    .upload(path, file, { contentType: file.type, upsert: false });
+  if (error) throw error;
+  const { data } = supabase.storage.from("product-images").getPublicUrl(path);
+  return data.publicUrl;
+};
