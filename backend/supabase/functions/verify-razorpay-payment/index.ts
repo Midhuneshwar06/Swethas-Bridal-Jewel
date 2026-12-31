@@ -74,6 +74,7 @@ serve(async (request) => {
 
     const { data: order, error: orderError } = await service.from("orders").insert({
       user_id: user.id,
+      customer_name: user.user_metadata?.name || user.email?.split("@")[0] || "Customer",
       email: user.email,
       status: "confirmed",
       payment_provider: "razorpay",

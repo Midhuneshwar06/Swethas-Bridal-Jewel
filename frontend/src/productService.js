@@ -2,6 +2,81 @@ import { supabase, hasSupabaseConfig } from "./supabaseClient";
 
 const LOCAL_PRODUCTS_KEY = "swethas-bridal-jewels-products";
 const LEGACY_PRODUCTS_KEY = "xyz-jewelers-products";
+const LOCAL_CATEGORIES_KEY = "swethas-bridal-jewels-custom-categories";
+const LEGACY_CATEGORIES_KEY = "xyz-jewelers-custom-categories";
+
+const isMissingCategoriesTable = (error) =>
+  error?.code === "42P01" || error?.code === "PGRST205";
+
+export const normalizeCategories = (list, fallback = ["All"]) => {
+  const source = Array.isArray(list) ? list : fallback;
+  const seen = new Set(["all"]);
+  const cleaned = ["All"];
+  for (const item of source) {
+    const name = typeof item === "string" ? item.trim().replace(/\s+/g, " ") : "";
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(name);
+  }
+  return cleaned;
+};
+
+export const readLocalCategories = (fallbackCategories) => {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(LOCAL_CATEGORIES_KEY) ||
+      localStorage.getItem(LEGACY_CATEGORIES_KEY)
+    );
+    return normalizeCategories(
+      Array.isArray(saved) && saved.length ? saved : fallbackCategories,
+      fallbackCategories
+    );
+  } catch {
+    return normalizeCategories(fallbackCategories, fallbackCategories);
+  }
+};
+
+export const saveLocalCategories = (categories) =>
+  localStorage.setItem(LOCAL_CATEGORIES_KEY, JSON.stringify(normalizeCategories(categories)));
+
+export const loadCategories = async (fallbackCategories) => {
+  const local = readLocalCategories(fallbackCategories);
+  if (!hasSupabaseConfig) return local;
+  const { data, error } = await supabase.from("categories").select("name").order("id");
+  if (error) {
+    if (isMissingCategoriesTable(error)) return local;
+    throw error;
+  }
+  return normalizeCategories((data || []).map((row) => row.name));
+};
+
+export const createCategory = async (name) => {
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  if (!hasSupabaseConfig) return { name: trimmed, localOnly: true };
+  const { data, error } = await supabase
+    .from("categories")
+    .insert({ name: trimmed })
+    .select("name")
+    .single();
+  if (error) {
+    if (isMissingCategoriesTable(error)) return { name: trimmed, localOnly: true };
+    if (error.code === "23505") throw new Error("Category already exists.");
+    throw error;
+  }
+  return { name: data.name, localOnly: false };
+};
+
+export const removeCategory = async (name) => {
+  if (!hasSupabaseConfig) return { localOnly: true };
+  const { error } = await supabase.from("categories").delete().eq("name", name);
+  if (error) {
+    if (isMissingCategoriesTable(error)) return { localOnly: true };
+    throw error;
+  }
+  return { localOnly: false };
+};
 
 export const loadProducts = async (fallbackProducts) => {
   if (!hasSupabaseConfig) {

@@ -1,1 +1,29 @@
 @import "tailwindcss";
+
+:root {
+  --cardinal: #c41e3a;
+  --cardinal-deep: #9e162e;
+  --cardinal-velvet: #6b0f21;
+  --gold-metallic: #d4af37;
+  --gold-bright: #ebd27c;
+  --gold-antique: #a67c1a;
+}
+
+.btn-metallic-gold {
+  background-image: linear-gradient(135deg, #f0d989 0%, #d4af37 48%, #b38720 100%);
+  color: #2a0a10;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 220, 0.55), 0 4px 14px rgba(166, 124, 26, 0.24);
+  transition: filter 200ms ease, box-shadow 200ms ease;
+}
+
+.btn-metallic-gold:hover {
+  filter: brightness(1.06);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 220, 0.7), 0 6px 18px rgba(196, 30, 58, 0.22);
+}
+
+.text-metallic-gold {
+  background-image: linear-gradient(135deg, #f5e096 0%, #d4af37 50%, #a67c1a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
