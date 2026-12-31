@@ -10,18 +10,60 @@ const readLocal = (name, fallback) => {
   }
 };
 const writeLocal = (name, value) => localStorage.setItem(localKey(name), JSON.stringify(value));
+const readOwner = (name) => localStorage.getItem(localKey(`${name}-owner`)) || "guest";
+const writeOwner = (name, owner) => localStorage.setItem(localKey(`${name}-owner`), owner || "guest");
+
+const mergeCarts = (remoteCart, guestCart) => {
+  const merged = new Map();
+  for (const item of remoteCart) {
+    merged.set(String(item.productId), { productId: item.productId, quantity: Number(item.quantity || 1) });
+  }
+  for (const item of guestCart) {
+    const key = String(item.productId);
+    const existing = merged.get(key);
+    if (existing) {
+      merged.set(key, { productId: existing.productId, quantity: existing.quantity + Number(item.quantity || 1) });
+    } else {
+      merged.set(key, { productId: item.productId, quantity: Number(item.quantity || 1) });
+    }
+  }
+  return [...merged.values()];
+};
+
+export const clearLocalSessionCart = () => {
+  writeLocal("cart", []);
+  writeOwner("cart", "guest");
+  writeLocal("wishlist", []);
+  writeOwner("wishlist", "guest");
+};
 
 export const loadCart = async (userId) => {
-  if (!hasSupabaseConfig || !userId) return readLocal("cart", []);
+  const localCart = readLocal("cart", []);
+  if (!hasSupabaseConfig || !userId) return localCart;
   const { data, error } = await supabase.from("cart_items").select("product_id,quantity").eq("user_id", userId);
   if (error) throw error;
-  return data.map((item) => ({ productId: item.product_id, quantity: item.quantity }));
+  const remoteCart = (data || []).map((item) => ({ productId: item.product_id, quantity: item.quantity }));
+  const owner = readOwner("cart");
+  if (owner === "guest" && localCart.length > 0) {
+    const merged = mergeCarts(remoteCart, localCart);
+    try {
+      await saveCart(userId, merged);
+    } catch {
+      writeLocal("cart", merged);
+    }
+    return merged;
+  }
+  writeLocal("cart", remoteCart);
+  writeOwner("cart", userId);
+  return remoteCart;
 };
 
 export const saveCart = async (userId, cart) => {
   writeLocal("cart", cart);
+  writeOwner("cart", userId || "guest");
   if (!hasSupabaseConfig || !userId) return;
-  await supabase.from("cart_items").delete().eq("user_id", userId);
+  const { error: deleteError } = await supabase.from("cart_items").delete().eq("user_id", userId);
+  if (deleteError) throw deleteError;
   if (cart.length) {
     const { error } = await supabase.from("cart_items").insert(
       cart.map((item) => ({ user_id: userId, product_id: item.productId, quantity: item.quantity }))
@@ -31,16 +73,32 @@ export const saveCart = async (userId, cart) => {
 };
 
 export const loadWishlist = async (userId) => {
-  if (!hasSupabaseConfig || !userId) return readLocal("wishlist", []);
+  const localIds = readLocal("wishlist", []);
+  if (!hasSupabaseConfig || !userId) return localIds;
   const { data, error } = await supabase.from("wishlists").select("product_id").eq("user_id", userId);
   if (error) throw error;
-  return data.map((item) => item.product_id);
+  const remoteIds = (data || []).map((item) => item.product_id);
+  const owner = readOwner("wishlist");
+  if (owner === "guest" && localIds.length > 0) {
+    const merged = [...new Set([...remoteIds, ...localIds])];
+    try {
+      await saveWishlist(userId, merged);
+    } catch {
+      writeLocal("wishlist", merged);
+    }
+    return merged;
+  }
+  writeLocal("wishlist", remoteIds);
+  writeOwner("wishlist", userId);
+  return remoteIds;
 };
 
 export const saveWishlist = async (userId, ids) => {
   writeLocal("wishlist", ids);
+  writeOwner("wishlist", userId || "guest");
   if (!hasSupabaseConfig || !userId) return;
-  await supabase.from("wishlists").delete().eq("user_id", userId);
+  const { error: deleteError } = await supabase.from("wishlists").delete().eq("user_id", userId);
+  if (deleteError) throw deleteError;
   if (ids.length) {
     const { error } = await supabase.from("wishlists").insert(ids.map((id) => ({ user_id: userId, product_id: id })));
     if (error) throw error;

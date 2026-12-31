@@ -37,7 +37,12 @@ export default function AuthModal({ onClose, onAuthenticated }) {
             onAuthenticated(user);
             onClose();
           } catch (err) {
-            setError(err.message || "Google sign-in failed.");
+            const msg = err?.message || "";
+            if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+              setError("Could not reach the authentication server. Your network/ISP may be blocking *.supabase.co — enable Secure DNS (DNS-over-HTTPS) in your browser settings or try another network.");
+            } else {
+              setError(msg || "Google sign-in failed.");
+            }
           } finally {
             setBusy(false);
           }
@@ -84,7 +89,12 @@ export default function AuthModal({ onClose, onAuthenticated }) {
       onAuthenticated(user);
       onClose();
     } catch (err) {
-      setError(err.message || "Unable to authenticate.");
+      const msg = err?.message || "";
+      if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+        setError("Could not reach the authentication server. Your network/ISP may be blocking *.supabase.co — enable Secure DNS (DNS-over-HTTPS) in your browser settings or try another network.");
+      } else {
+        setError(msg || "Unable to authenticate.");
+      }
     } finally {
       setBusy(false);
     }

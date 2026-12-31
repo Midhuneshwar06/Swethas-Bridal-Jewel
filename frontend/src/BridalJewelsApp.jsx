@@ -16,7 +16,7 @@ import {
   createCategory,
   removeCategory
 } from "./productService";
-import { loadCart, saveCart, loadWishlist, saveWishlist, createOrder, loadOrders, loadAllOrders, loadAllProfiles } from "./storeService";
+import { loadCart, saveCart, loadWishlist, saveWishlist, createOrder, loadOrders, loadAllOrders, loadAllProfiles, clearLocalSessionCart } from "./storeService";
 import { supabase, hasSupabaseConfig } from "./supabaseClient";
 
 const DEFAULT_CATEGORIES = ["All", "Rings", "Necklaces", "Earrings", "Bracelets"];
@@ -166,6 +166,14 @@ export default function BridalJewelsApp() {
     script.onerror=()=>reject(new Error("Razorpay Checkout could not load."));
     document.head.appendChild(script);
   });
+  const clearCart=async()=>{
+    setCart([]);
+    try{
+      await saveCart(userId,[]);
+    }catch(e){
+      notify(e.message);
+    }
+  };
   const checkout=async()=>{
     if(!authUser){setAuthOpen(true);notify("Sign in to place your order");return}
     const items=cart.map((i)=>({productId:i.productId,quantity:i.quantity}));
@@ -175,12 +183,13 @@ export default function BridalJewelsApp() {
         const o=await createOrder({userId,customerName:authUser.name,email:authUser.email,items:orderItems,subtotal});
         setOrders((x)=>[o,...x]);
         if(authUser.role==="admin")setAdminOrders((x)=>[o,...x]);
-        setCart([]);saveCart(userId,[]);setCartOpen(false);notify(`Order ${o.id||""} confirmed`);
+        await clearCart();setCartOpen(false);notify(`Order ${o.id||""} confirmed`);
         return;
       }
       const {data:created,error:createError}=await supabase.functions.invoke("create-razorpay-order",{body:{items}});
       if(createError)throw createError;
       await loadRazorpay();
+      let paymentCompleted=false;
       const options={
         key:created.key_id,
         amount:created.amount,
@@ -190,14 +199,23 @@ export default function BridalJewelsApp() {
         description:"Jewelry order",
         prefill:{name:authUser.name,email:authUser.email},
         theme:{color:"#c41e3a"},
+        modal:{
+          ondismiss:async()=>{
+            if(paymentCompleted)return;
+            await clearCart();
+            setCartOpen(false);
+            notify("Payment cancelled. Bag cleared.");
+          }
+        },
         handler:async(response)=>{
+          paymentCompleted=true;
           try{
             const {data:verified,error:verifyError}=await supabase.functions.invoke("verify-razorpay-payment",{body:{...response,items}});
             if(verifyError)throw verifyError;
             const enrichedOrder={...verified.order,customer_name:verified.order.customer_name||authUser.name};
             setOrders((x)=>[enrichedOrder,...x]);
             if(authUser.role==="admin")setAdminOrders((x)=>[enrichedOrder,...x]);
-            setCart([]);saveCart(userId,[]);setCartOpen(false);notify(`Order ${verified.order.id||""} confirmed`);
+            await clearCart();setCartOpen(false);notify(`Order ${verified.order.id||""} confirmed`);
           }catch(e){notify(e.message);}
         }
       };
@@ -270,7 +288,7 @@ export default function BridalJewelsApp() {
     }catch(err){notify(err.message);}
     finally{setCategoryBusy(false);}
   };
-  const signOut=async()=>{await signOutSupabase();setAuthUser(null);setAdminOrders([]);setAdminProfiles([]);setAdminOrdersError("");setAccountOpen(false);notify("Signed out")};
+  const signOut=async()=>{await signOutSupabase();clearLocalSessionCart();setCart([]);setWishlist([]);setOrders([]);setAuthUser(null);setAdminOrders([]);setAdminProfiles([]);setAdminOrdersError("");setAccountOpen(false);notify("Signed out")};
 
   return (
     <div className={`min-h-screen transition-colors duration-300 ${bg}`} style={{fontFamily:"Inter, sans-serif"}}>

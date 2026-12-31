@@ -1,4 +1,13 @@
-import { supabase, hasSupabaseConfig } from "./supabaseClient";
+import { supabase, supabaseRawUrl, supabaseUrl, hasSupabaseConfig } from "./supabaseClient";
+
+const resolveProductImage = (image) => {
+  if (!image || !supabaseRawUrl || supabaseUrl === supabaseRawUrl) return image;
+  const rawPrefix = `${supabaseRawUrl}/storage/v1/object/public/`;
+  if (image.startsWith(rawPrefix)) {
+    return `${supabaseUrl}/storage/v1/object/public/${image.slice(rawPrefix.length)}`;
+  }
+  return image;
+};
 
 const LOCAL_PRODUCTS_KEY = "swethas-bridal-jewels-products";
 const LEGACY_PRODUCTS_KEY = "xyz-jewelers-products";
@@ -88,7 +97,10 @@ export const loadProducts = async (fallbackProducts) => {
   }
   const { data, error } = await supabase.from("products").select("*").order("id");
   if (error) throw error;
-  return data;
+  return (data || []).map((product) => ({
+    ...product,
+    image: resolveProductImage(product.image)
+  }));
 };
 
 export const saveLocalProducts = (products) =>
@@ -113,9 +125,12 @@ export const removeProduct = async (id) => {
   const { error } = await supabase.from("products").delete().eq("id", id);
   if (error) throw error;
 
-  const publicPrefix = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/`;
-  if (product?.image?.startsWith(publicPrefix)) {
-    const path = product.image.slice(publicPrefix.length).split("?")[0];
+  const prefixes = [...new Set([supabaseUrl, supabaseRawUrl].filter(Boolean))].map(
+    (base) => `${base}/storage/v1/object/public/product-images/`
+  );
+  const matchedPrefix = prefixes.find((prefix) => product?.image?.startsWith(prefix));
+  if (matchedPrefix) {
+    const path = product.image.slice(matchedPrefix.length).split("?")[0];
     const { error: storageError } = await supabase.storage
       .from("product-images")
       .remove([decodeURIComponent(path)]);
