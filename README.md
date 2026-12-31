@@ -1,39 +1,36 @@
 # Swetha's Bridal Jewels
 
-This workspace is split into:
+This workspace contains two **fully standalone** folders that can be copied and run independently:
 
-- `frontend/` - React/Vite storefront
-- `backend/` - Supabase migrations, Storage policies, and Edge Functions
+- `frontend/` — React + Vite storefront (has its own `package.json`, `package-lock.json`, `node_modules/`, `.env`, `.gitignore`, and `vercel.json`)
+- `backend/` — Supabase migrations, RLS/storage policies, and Edge Functions (has its own `package.json`, `.env`, and `.gitignore`)
 
-## Local development
+## Run separately (recommended)
+
+### Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Runs at `http://localhost:4000/`.
+
+### Backend (Supabase)
+```bash
+cd backend
+npm run db:push
+npm run functions:deploy
+```
+
+## Run from root (convenience)
 
 ```bash
 npm run dev
-```
-
-The frontend runs at:
-
-```text
-http://localhost:4000/
-```
-
-## Build
-
-```bash
 npm run build
+npm run lint
 ```
 
-## Backend
+## Deployment
 
-Supabase files are in `backend/supabase/`:
-
-- `migrations/` - database schema and payment/storage migrations
-- `functions/` - Razorpay order and verification Edge Functions
-
-Frontend-safe Supabase values belong in `frontend/.env`.
-
-Backend-only Supabase and Razorpay secrets belong in `backend/.env`.
-
-## Vercel
-
-The root `vercel.json` builds the frontend from `frontend/` and serves `frontend/dist`.
+- **Monorepo (Vercel):** root `vercel.json` builds `frontend/` and serves `frontend/dist`.
+- **Standalone frontend (Vercel):** deploy the copied `frontend/` folder directly using `frontend/vercel.json`.

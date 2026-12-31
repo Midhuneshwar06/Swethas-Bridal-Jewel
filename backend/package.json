@@ -1,0 +1,14 @@
+{
+  "name": "swethas-bridal-jewels-backend",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "npx supabase@latest start",
+    "stop": "npx supabase@latest stop",
+    "status": "npx supabase@latest status",
+    "db:push": "npx supabase@latest db push",
+    "migrations:list": "npx supabase@latest migration list",
+    "functions:serve": "npx supabase@latest functions serve --env-file .env",
+    "functions:deploy": "npx supabase@latest functions deploy create-razorpay-order && npx supabase@latest functions deploy verify-razorpay-payment"
+  }
+}

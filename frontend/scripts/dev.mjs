@@ -22,7 +22,7 @@ if (await serverIsRunning()) {
   process.exit(0);
 }
 
-const viteBin = fileURLToPath(new URL("../../node_modules/vite/bin/vite.js", import.meta.url));
+const viteBin = fileURLToPath(new URL("../node_modules/vite/bin/vite.js", import.meta.url));
 const vite = spawn(
   process.execPath,
   [viteBin, "--bypass-lock", "--port", String(port)],

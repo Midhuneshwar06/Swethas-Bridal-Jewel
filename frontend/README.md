@@ -1,45 +1,41 @@
-# Swetha's Bridal Jewels
+# Swetha's Bridal Jewels — Frontend
 
-Luxury bridal jewelry storefront built with React, Vite, Tailwind CSS, and Supabase.
+Standalone React + Vite + Tailwind CSS storefront. You can copy this `frontend/` folder anywhere and run it independently.
 
-## Features
-
-- Customer account creation and sign-in
-- Google OAuth
-- Admin accounts and inline jewelry management
-- General jewelry collection categories
-- Custom admin-created collection categories
-- Cart, wishlist, and order history
-- Razorpay checkout
-- Dark/light mode
-- Supabase Auth, database, Edge Functions, and storage
-
-## Development
+## Quick start
 
 ```bash
+npm install
 npm run dev
 ```
 
-The development server runs on:
+Runs at:
 
 ```text
 http://localhost:4000/
 ```
 
-## Build
+## Scripts
 
-```bash
-npm run build
-```
+- `npm run dev` — start the Vite dev server on port 4000
+- `npm run build` — build production assets to `dist/`
+- `npm run preview` — preview the production build locally
+- `npm run lint` — run `oxlint`
 
-## Supabase
+## Environment variables
 
-Add Supabase values to `.env`:
+Copy `.env.example` to `.env` and fill in your frontend-safe values:
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-VITE_GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+VITE_GOOGLE_CLIENT_ID=YOUR_GOOGLE_WEB_CLIENT_ID
 ```
 
-Run Supabase migrations in SQL Editor, then deploy Edge Functions for Razorpay payment creation and verification.
+Never put `SUPABASE_SECRET_KEY`, `SUPABASE_ACCESS_TOKEN`, or `RAZORPAY_KEY_SECRET` in `frontend/.env`.
+
+If `.env` values are omitted, the app runs in local demo mode using `localStorage`.
+
+## Deploy standalone (Vercel)
+
+This folder includes its own `vercel.json`, so you can deploy `frontend/` directly as a standalone Vite project.
