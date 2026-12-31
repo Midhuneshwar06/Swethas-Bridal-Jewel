@@ -4,6 +4,7 @@ import {
   IndianRupee,
   LayoutDashboard,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -12,6 +13,8 @@ import {
   Trash2,
   Users
 } from "lucide-react";
+
+const ORDER_STATUS_OPTIONS = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"];
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -35,10 +38,20 @@ const formatOrderDate = (value) => {
 
 const statusBadgeClass = (status, dark) => {
   const normalized = String(status || "").toLowerCase();
-  if (normalized === "confirmed" || normalized === "paid") {
+  if (normalized === "confirmed" || normalized === "paid" || normalized === "delivered") {
     return dark
       ? "bg-emerald-950/60 text-emerald-300 border-emerald-800/70"
       : "bg-emerald-50 text-emerald-800 border-emerald-200";
+  }
+  if (normalized === "processing" || normalized === "shipped") {
+    return dark
+      ? "bg-sky-950/60 text-sky-300 border-sky-800/70"
+      : "bg-sky-50 text-sky-800 border-sky-200";
+  }
+  if (normalized === "cancelled") {
+    return dark
+      ? "bg-rose-950/60 text-rose-300 border-rose-800/70"
+      : "bg-rose-50 text-rose-800 border-rose-200";
   }
   if (normalized === "pending") {
     return dark
@@ -88,15 +101,20 @@ export default function AdminDashboard({
   setImagePreview,
   addJewelry,
   removeJewelry,
+  editingProductId,
+  startEditProduct,
+  cancelEditProduct,
   adminOrders,
   adminProfiles = [],
   adminOrdersLoading,
   adminOrdersError,
-  refreshAdminOrders
+  refreshAdminOrders,
+  onChangeOrderStatus
 }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [orderSearch, setOrderSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [statusBusyId, setStatusBusyId] = useState(null);
 
   const border = dark ? "border-[#5a3926]" : "border-[#e4cf9f]";
   const subtleSurface = dark ? "bg-[#1a090d]" : "bg-[#f8eef0]";
@@ -276,10 +294,33 @@ export default function AdminDashboard({
                 {money(Number(order.subtotal || 0))}
               </td>
               <td className="px-4 py-3.5">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className={`inline-block border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusBadgeClass(order.status, dark)}`}>
-                    {order.status || "confirmed"}
-                  </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onChangeOrderStatus ? (
+                    <select
+                      aria-label={`Order status for ${shortOrderId(order.id)}`}
+                      disabled={statusBusyId === order.id}
+                      value={String(order.status || "confirmed").toLowerCase()}
+                      onChange={async (e) => {
+                        setStatusBusyId(order.id);
+                        try {
+                          await onChangeOrderStatus(order.id, e.target.value);
+                        } finally {
+                          setStatusBusyId(null);
+                        }
+                      }}
+                      className={`border px-2 py-1 text-[10px] uppercase tracking-wider cursor-pointer disabled:opacity-60 focus:outline-none focus:border-[#d4af37] ${statusBadgeClass(order.status, dark)}`}
+                    >
+                      {ORDER_STATUS_OPTIONS.map((status) => (
+                        <option key={status} value={status} className={dark ? "bg-[#200c11] text-[#f8f1e4]" : "bg-white text-[#240c11]"}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className={`inline-block border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusBadgeClass(order.status, dark)}`}>
+                      {order.status || "confirmed"}
+                    </span>
+                  )}
                   {order.payment_status && (
                     <span className={`inline-block border px-2 py-0.5 text-[10px] uppercase tracking-wider ${statusBadgeClass(order.payment_status, dark)}`}>
                       {order.payment_status}
@@ -626,9 +667,20 @@ export default function AdminDashboard({
         {activeTab === "products" && (
           <div className="space-y-9">
             <div className={`border p-5 sm:p-6 ${border} ${subtleSurface}`}>
-              <h3 className="text-2xl mb-5" style={{ fontFamily: "Cormorant Garamond, serif" }}>
-                Add New Piece
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <h3 className="text-2xl" style={{ fontFamily: "Cormorant Garamond, serif" }}>
+                  {editingProductId ? "Edit Piece" : "Add New Piece"}
+                </h3>
+                {editingProductId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditProduct}
+                    className={`border px-3.5 py-1.5 text-[11px] uppercase tracking-wider hover:border-[#c41e3a] hover:text-[#c41e3a] ${border}`}
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
               <form onSubmit={addJewelry} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {["name", "price", "material", "description"].map((key) => (
                   <label key={key} className="text-[11px] uppercase tracking-[0.16em]">
@@ -664,15 +716,15 @@ export default function AdminDashboard({
                   </select>
                 </label>
                 <label className="text-[11px] uppercase tracking-[0.16em]">
-                  Upload Image
+                  {editingProductId ? "Replace Image (optional)" : "Upload Image"}
                   <input
-                    required
+                    required={!editingProductId}
                     type="file"
                     accept="image/*"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       setImageFile(file || null);
-                      setImagePreview(file ? URL.createObjectURL(file) : "");
+                      setImagePreview(file ? URL.createObjectURL(file) : (editingProductId ? adminForm.image : ""));
                     }}
                     className={`mt-2 w-full border px-3 py-2 text-xs bg-transparent file:bg-[#c41e3a] file:text-[#fff8ee] file:border-0 file:px-3.5 file:py-1.5 file:mr-3 file:cursor-pointer ${border}`}
                   />
@@ -688,8 +740,8 @@ export default function AdminDashboard({
                   disabled={selectableCategories.length === 0}
                   className="inline-flex items-center justify-center gap-2 btn-metallic-gold py-3 px-6 text-xs uppercase tracking-[0.16em] font-medium self-end disabled:opacity-60"
                 >
-                  <Plus size={14} />
-                  Add Jewelry
+                  {editingProductId ? <Pencil size={14} /> : <Plus size={14} />}
+                  {editingProductId ? "Save Changes" : "Add Jewelry"}
                 </button>
               </form>
             </div>
@@ -702,7 +754,11 @@ export default function AdminDashboard({
                 {products.map((product) => (
                   <div
                     key={product.id}
-                    className={`flex flex-wrap sm:flex-nowrap items-center gap-4 border p-3.5 ${border}`}
+                    className={`flex flex-wrap sm:flex-nowrap items-center gap-4 border p-3.5 ${
+                      String(editingProductId) === String(product.id)
+                        ? "border-[#d4af37] ring-1 ring-[#d4af37]/40"
+                        : border
+                    }`}
                   >
                     <img
                       src={product.image}
@@ -716,6 +772,14 @@ export default function AdminDashboard({
                       </span>
                     </div>
                     <span className="text-sm font-semibold">{money(product.price)}</span>
+                    <button
+                      type="button"
+                      onClick={() => startEditProduct(product)}
+                      className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-[11px] uppercase tracking-wider hover:border-[#d4af37] hover:text-[#c41e3a] transition-colors ${border}`}
+                    >
+                      <Pencil size={13} />
+                      Edit
+                    </button>
                     <button
                       type="button"
                       onClick={() => removeJewelry(product.id)}

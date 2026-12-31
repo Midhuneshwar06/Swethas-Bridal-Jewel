@@ -6,6 +6,7 @@ const AuthModal = lazy(() => import("./AuthModal"));
 import {
   loadProducts,
   addProduct,
+  updateProduct,
   removeProduct,
   saveLocalProducts,
   updateProductCategory,
@@ -16,7 +17,18 @@ import {
   createCategory,
   removeCategory
 } from "./productService";
-import { loadCart, saveCart, loadWishlist, saveWishlist, createOrder, loadOrders, loadAllOrders, loadAllProfiles, clearLocalSessionCart } from "./storeService";
+import {
+  loadCart,
+  saveCart,
+  loadWishlist,
+  saveWishlist,
+  createOrder,
+  loadOrders,
+  loadAllOrders,
+  loadAllProfiles,
+  clearLocalSessionCart,
+  updateOrderStatus
+} from "./storeService";
 import { supabase, hasSupabaseConfig } from "./supabaseClient";
 
 const DEFAULT_CATEGORIES = ["All", "Rings", "Necklaces", "Earrings", "Bracelets"];
@@ -51,14 +63,17 @@ export default function BridalJewelsApp() {
   const [newCategory,setNewCategory]=useState("");
   const [categoryBusy,setCategoryBusy]=useState(false);
   const [sort,setSort]=useState("featured");
+  const [searchQuery,setSearchQuery]=useState("");
   const [cart,setCart]=useState([]);
   const [wishlist,setWishlist]=useState([]);
+  const [wishlistOpen,setWishlistOpen]=useState(false);
   const [authUser,setAuthUser]=useState(()=>getDemoSession());
   const [authOpen,setAuthOpen]=useState(false);
   const [accountOpen,setAccountOpen]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
   const [cartOpen,setCartOpen]=useState(false);
   const [ordersOpen,setOrdersOpen]=useState(false);
+  const [confirmedOrder,setConfirmedOrder]=useState(null);
   const [orders,setOrders]=useState([]);
   const [adminOrders,setAdminOrders]=useState([]);
   const [adminProfiles,setAdminProfiles]=useState([]);
@@ -67,6 +82,7 @@ export default function BridalJewelsApp() {
   const [active,setActive]=useState(null);
   const [toast,setToast]=useState("");
   const [adminForm,setAdminForm]=useState({name:"",category:"Rings",price:"",material:"",image:"",description:""});
+  const [editingProductId,setEditingProductId]=useState(null);
   const [imageFile,setImageFile]=useState(null);
   const [imagePreview,setImagePreview]=useState("");
   const userId=authUser?.id;
@@ -153,11 +169,31 @@ export default function BridalJewelsApp() {
     }
   };
 
-  const filtered=useMemo(()=>products.filter((p)=>category==="All"||p.category===category).sort((a,b)=>sort==="low"?a.price-b.price:sort==="high"?b.price-a.price:sort==="rating"?b.rating-a.rating:Number(b.featured)-Number(a.featured)),[products,category,sort]);
+  const openProduct=(p)=>{
+    setActive(p);
+  };
+  const filtered=useMemo(()=>{
+    const q=searchQuery.trim().toLowerCase();
+    return products
+      .filter((p)=>{
+        const matchesCat=category==="All"||p.category===category;
+        if(!matchesCat)return false;
+        if(!q)return true;
+        return (
+          String(p.name||"").toLowerCase().includes(q) ||
+          String(p.material||"").toLowerCase().includes(q) ||
+          String(p.category||"").toLowerCase().includes(q) ||
+          String(p.description||"").toLowerCase().includes(q)
+        );
+      })
+      .sort((a,b)=>sort==="low"?a.price-b.price:sort==="high"?b.price-a.price:sort==="rating"?b.rating-a.rating:Number(b.featured)-Number(a.featured));
+  },[products,category,sort,searchQuery]);
+  const wishlistProducts=useMemo(()=>products.filter((p)=>wishlist.some((id)=>String(id)===String(p.id))),[products,wishlist]);
   const cartCount=cart.reduce((s,i)=>s+i.quantity,0);
   const subtotal=cart.reduce((s,i)=>s+(products.find((p)=>String(p.id)===String(i.productId))?.price||0)*i.quantity,0);
   const addCart=(p)=>{const n=cart.some((i)=>String(i.productId)===String(p.id))?cart.map((i)=>String(i.productId)===String(p.id)?{...i,quantity:i.quantity+1}:i):[...cart,{productId:p.id,quantity:1}];setCart(n);saveCart(userId,n).catch((e)=>notify(e.message));notify("Added to your bag")};
-  const toggleWish=(id)=>{const n=wishlist.includes(id)?wishlist.filter((x)=>x!==id):[...wishlist,id];setWishlist(n);saveWishlist(userId,n).catch((e)=>notify(e.message))};
+  const removeCartItem=(productId)=>{const n=cart.filter((i)=>String(i.productId)!==String(productId));setCart(n);saveCart(userId,n).catch((e)=>notify(e.message));};
+  const toggleWish=(id)=>{const exists=wishlist.some((x)=>String(x)===String(id));const n=exists?wishlist.filter((x)=>String(x)!==String(id)):[...wishlist,id];setWishlist(n);saveWishlist(userId,n).catch((e)=>notify(e.message));notify(exists?"Removed from wishlist":"Saved to wishlist");};
   const loadRazorpay=()=>new Promise((resolve,reject)=>{
     if(window.Razorpay)return resolve();
     const script=document.createElement("script");
@@ -183,7 +219,7 @@ export default function BridalJewelsApp() {
         const o=await createOrder({userId,customerName:authUser.name,email:authUser.email,items:orderItems,subtotal});
         setOrders((x)=>[o,...x]);
         if(authUser.role==="admin")setAdminOrders((x)=>[o,...x]);
-        await clearCart();setCartOpen(false);notify(`Order ${o.id||""} confirmed`);
+        await clearCart();setCartOpen(false);setConfirmedOrder(o);notify(`Order ${o.id||""} confirmed`);
         return;
       }
       const {data:created,error:createError}=await supabase.functions.invoke("create-razorpay-order",{body:{items}});
@@ -215,7 +251,7 @@ export default function BridalJewelsApp() {
             const enrichedOrder={...verified.order,customer_name:verified.order.customer_name||authUser.name};
             setOrders((x)=>[enrichedOrder,...x]);
             if(authUser.role==="admin")setAdminOrders((x)=>[enrichedOrder,...x]);
-            await clearCart();setCartOpen(false);notify(`Order ${verified.order.id||""} confirmed`);
+            await clearCart();setCartOpen(false);setConfirmedOrder(enrichedOrder);notify(`Order ${verified.order.id||""} confirmed`);
           }catch(e){notify(e.message);}
         }
       };
@@ -224,19 +260,65 @@ export default function BridalJewelsApp() {
       razorpay.open();
     }catch(e){notify(e.message);}
   };
+  const cancelEditProduct=()=>{
+    setEditingProductId(null);
+    setAdminForm({name:"",category:selectableCategories[0]||"",price:"",material:"",image:"",description:""});
+    setImageFile(null);
+    setImagePreview("");
+  };
+  const startEditProduct=(product)=>{
+    setEditingProductId(product.id);
+    setAdminForm({
+      name:product.name||"",
+      category:product.category||selectableCategories[0]||"",
+      price:String(product.price??""),
+      material:product.material||"",
+      image:product.image||"",
+      description:product.description||""
+    });
+    setImageFile(null);
+    setImagePreview(product.image||"");
+    document.getElementById("admin")?.scrollIntoView({behavior:"smooth"});
+  };
   const addJewelry=async(e)=>{
     e.preventDefault();
     try{
-      if(!imageFile) throw new Error("Upload a product image.");
       if(!selectedAdminCategory) throw new Error("Create a category first.");
+      if(editingProductId){
+        const imageUrl=imageFile ? await uploadProductImage(imageFile) : adminForm.image;
+        const updates={
+          name:adminForm.name.trim(),
+          category:selectedAdminCategory,
+          price:Number(adminForm.price),
+          material:adminForm.material.trim(),
+          description:adminForm.description.trim(),
+          image:imageUrl
+        };
+        const updated=await updateProduct(editingProductId,updates);
+        const n=products.map((item)=>String(item.id)===String(editingProductId)?{...item,...updated}:item);
+        setProducts(n);saveLocalProducts(n);
+        cancelEditProduct();
+        notify("Jewelry updated");
+        return;
+      }
+      if(!imageFile) throw new Error("Upload a product image.");
       const imageUrl=await uploadProductImage(imageFile);
-      const p={...adminForm,category:selectedAdminCategory,image:imageUrl,price:Number(adminForm.price),featured:false,rating:5,reviews:0,metals:["18k Yellow Gold"],sizes:["One Size"]};
+      const p={...adminForm,category:selectedAdminCategory,image:imageUrl,price:Number(adminForm.price),featured:false,rating:5,reviews:0};
       const saved=await addProduct(p);
       const n=[...products,saved];
       setProducts(n);saveLocalProducts(n);
-      setAdminForm({name:"",category:selectableCategories[0]||"",price:"",material:"",image:"",description:""});
-      setImageFile(null);setImagePreview("");notify("Jewelry added");
+      cancelEditProduct();notify("Jewelry added");
     }catch(e){notify(e.message);}
+  };
+  const onChangeOrderStatus=async(orderId,status)=>{
+    try{
+      await updateOrderStatus(orderId,status);
+      setAdminOrders((prev)=>prev.map((order)=>String(order.id)===String(orderId)?{...order,status}:order));
+      setOrders((prev)=>prev.map((order)=>String(order.id)===String(orderId)?{...order,status}:order));
+      notify(`Order status updated to ${status}`);
+    }catch(e){
+      notify(e.message||"Unable to update order status");
+    }
   };
   const removeJewelry=async(id)=>{
     try{
@@ -315,7 +397,8 @@ export default function BridalJewelsApp() {
             <button onClick={()=>{setMenuOpen(false);if(authUser)setAccountOpen(!accountOpen);else setAuthOpen(true);}} aria-label="Account" className="hover:text-[#c41e3a] transition-colors"><User/></button>
             {accountOpen&&authUser&&<div className={`absolute right-0 top-12 w-72 border shadow-2xl p-5 ${card}`}><p className="font-medium">{authUser.name}</p><p className="text-xs opacity-60 mb-4">{authUser.email}</p>{authUser.role==="admin"&&<button onClick={()=>{setAccountOpen(false);document.getElementById("admin")?.scrollIntoView({behavior:"smooth"})}} className="w-full bg-[#c41e3a] hover:bg-[#9e162e] text-[#fff8ee] py-2 mb-2 transition-colors">Admin Dashboard</button>}<button onClick={()=>{setOrdersOpen(true);setAccountOpen(false)}} className={`w-full border py-2 mb-2 hover:border-[#d4af37] transition-colors ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}>Your Orders</button><button onClick={signOut} className={`w-full border py-2 hover:border-[#c41e3a] hover:text-[#c41e3a] transition-colors ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}>Sign Out</button></div>}
           </div>
-          <button onClick={()=>{setMenuOpen(false);setCartOpen(true)}} className="relative hover:text-[#c41e3a] transition-colors"><Bag/><span className="absolute -top-2 -right-2 bg-[#c41e3a] text-[#fff8ee] text-[10px] w-5 h-5 rounded-full flex items-center justify-center ring-1 ring-[#d4af37]">{cartCount}</span></button>
+          <button onClick={()=>{setMenuOpen(false);setWishlistOpen(true)}} aria-label="Wishlist" className="relative hover:text-[#c41e3a] transition-colors"><Heart/>{wishlistProducts.length>0&&<span className="absolute -top-2 -right-2 bg-[#d4af37] text-[#240c11] text-[10px] font-semibold w-5 h-5 rounded-full flex items-center justify-center">{wishlistProducts.length}</span>}</button>
+          <button onClick={()=>{setMenuOpen(false);setCartOpen(true)}} aria-label="Shopping bag" className="relative hover:text-[#c41e3a] transition-colors"><Bag/><span className="absolute -top-2 -right-2 bg-[#c41e3a] text-[#fff8ee] text-[10px] w-5 h-5 rounded-full flex items-center justify-center ring-1 ring-[#d4af37]">{cartCount}</span></button>
         </div>
       </header>
 
@@ -367,7 +450,7 @@ export default function BridalJewelsApp() {
               <p className="text-[#ebd27c] uppercase tracking-[.28em] text-xs mb-5">Modern heirlooms · Hand finished</p>
               <h1 className="text-5xl sm:text-7xl xl:text-8xl leading-[.92] font-normal" style={{fontFamily:"Cormorant Garamond, serif"}}>Jewelry for<br/><i className="text-metallic-gold">your becoming.</i></h1>
               <p className="mt-7 max-w-xl text-sm sm:text-base leading-7 text-[#f5ebe0]/80">Distinctive pieces, consciously made in precious metals and ethically sourced stones. Designed to be lived in, not saved for later.</p>
-              <button onClick={()=>navigateCategory("Rings")} className="mt-8 btn-metallic-gold px-7 py-3 text-xs uppercase tracking-[.18em] font-medium">Explore the collection</button>
+              <button onClick={navigateAll} className="mt-8 btn-metallic-gold px-7 py-3 text-xs uppercase tracking-[.18em] font-medium">Explore the collection</button>
             </div>
           </div>
         </section>
@@ -394,26 +477,55 @@ export default function BridalJewelsApp() {
               setImagePreview={setImagePreview}
               addJewelry={addJewelry}
               removeJewelry={removeJewelry}
+              editingProductId={editingProductId}
+              startEditProduct={startEditProduct}
+              cancelEditProduct={cancelEditProduct}
               adminOrders={adminOrders}
               adminProfiles={adminProfiles}
               adminOrdersLoading={adminOrdersLoading}
               adminOrdersError={adminOrdersError}
               refreshAdminOrders={refreshAdminOrders}
+              onChangeOrderStatus={onChangeOrderStatus}
             />
           </Suspense>
         )}
 
         <section id="collection" className="max-w-[1480px] mx-auto px-5 py-20">
-          <div className="flex flex-wrap justify-between gap-5 mb-10"><div><p className={`uppercase tracking-[.24em] text-xs mb-2 ${dark?"text-[#ebd27c]":"text-[#c41e3a]"}`}>The collection</p><h2 className="text-4xl sm:text-5xl" style={{fontFamily:"Cormorant Garamond, serif"}}>{category==="All"?"All pieces":category}</h2></div><select value={sort} onChange={(e)=>setSort(e.target.value)} className={`border px-4 py-2.5 bg-transparent focus:outline-none focus:border-[#d4af37] ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><option value="featured" className={dark?"bg-[#200c11]":"bg-white"}>Featured</option><option value="rating" className={dark?"bg-[#200c11]":"bg-white"}>Top rated</option><option value="low" className={dark?"bg-[#200c11]":"bg-white"}>Price low to high</option><option value="high" className={dark?"bg-[#200c11]":"bg-white"}>Price high to low</option></select></div>
+          <div className="flex flex-wrap items-end justify-between gap-5 mb-10">
+            <div><p className={`uppercase tracking-[.24em] text-xs mb-2 ${dark?"text-[#ebd27c]":"text-[#c41e3a]"}`}>The collection</p><h2 className="text-4xl sm:text-5xl" style={{fontFamily:"Cormorant Garamond, serif"}}>{category==="All"?"All pieces":category}</h2></div>
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e)=>setSearchQuery(e.target.value)}
+                  placeholder="Search pieces, materials…"
+                  aria-label="Search jewelry"
+                  className={`w-full border px-4 py-2.5 text-sm bg-transparent focus:outline-none focus:border-[#d4af37] ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}
+                />
+              </div>
+              <select value={sort} onChange={(e)=>setSort(e.target.value)} aria-label="Sort jewelry" className={`border px-4 py-2.5 text-sm bg-transparent focus:outline-none focus:border-[#d4af37] ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><option value="featured" className={dark?"bg-[#200c11]":"bg-white"}>Featured</option><option value="rating" className={dark?"bg-[#200c11]":"bg-white"}>Top rated</option><option value="low" className={dark?"bg-[#200c11]":"bg-white"}>Price low to high</option><option value="high" className={dark?"bg-[#200c11]":"bg-white"}>Price high to low</option></select>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2 mb-10">{categories.map((c)=><button key={c} onClick={()=>c==="All"?navigateAll():navigateCategory(c)} className={`px-5 py-2 border rounded-full text-xs uppercase tracking-widest transition-colors ${category===c?"bg-[#c41e3a] text-[#fff8ee] border-[#c41e3a]":`${dark?"border-[#5a3926]":"border-[#e4cf9f]"} hover:border-[#d4af37] hover:text-[#c41e3a]`}`}>{c}</button>)}</div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-12">{filtered.map((p)=><article key={p.id} className="group"><button onClick={()=>setActive(p)} className="block w-full text-left"><div className="overflow-hidden"><img src={p.image} alt={p.name} className="w-full h-[360px] object-cover group-hover:scale-[1.03] transition duration-700"/></div><p className={`text-[10px] uppercase tracking-[.18em] mt-4 ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}>{p.category}</p><h3 className="text-xl mt-1" style={{fontFamily:"Cormorant Garamond, serif"}}>{p.name}</h3></button><p className="text-xs opacity-60 mt-1">{p.material}</p><div className="flex justify-between items-center mt-3"><b>{money(p.price)}</b><span className="text-xs opacity-65">★ {p.rating} ({p.reviews})</span></div><div className="flex gap-2 mt-4"><button onClick={()=>addCart(p)} className={`flex-1 border py-2.5 text-xs uppercase tracking-widest transition-colors hover:bg-[#c41e3a] hover:border-[#c41e3a] hover:text-[#fff8ee] ${dark?"border-[#d4af37]/70 text-[#ebd27c]":"border-[#d4af37] text-[#240c11]"}`}>Add to bag</button><button onClick={()=>toggleWish(p.id)} className={`border px-3 transition-colors ${wishlist.includes(p.id)?"text-[#c41e3a] border-[#c41e3a]":`${dark?"border-[#5a3926]":"border-[#e4cf9f]"} hover:border-[#d4af37] hover:text-[#c41e3a]`}`}><Heart/></button></div></article>)}</div>
+          {filtered.length===0?(
+            <div className={`border border-dashed p-14 text-center ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}>
+              <p className="text-2xl mb-2" style={{fontFamily:"Cormorant Garamond, serif"}}>No pieces matched your filter</p>
+              <p className="text-xs opacity-65 mb-6">Try clearing your search or choosing another category.</p>
+              <button type="button" onClick={()=>{setSearchQuery("");navigateAll();}} className="btn-metallic-gold px-6 py-2.5 text-xs uppercase tracking-[0.16em] font-medium">View all pieces</button>
+            </div>
+          ):(
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-12">{filtered.map((p)=><article key={p.id} className="group"><button onClick={()=>openProduct(p)} className="block w-full text-left"><div className="overflow-hidden"><img src={p.image} alt={p.name} className="w-full h-[360px] object-cover group-hover:scale-[1.03] transition duration-700"/></div><p className={`text-[10px] uppercase tracking-[.18em] mt-4 ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}>{p.category}</p><h3 className="text-xl mt-1" style={{fontFamily:"Cormorant Garamond, serif"}}>{p.name}</h3></button><p className="text-xs opacity-60 mt-1">{p.material}</p><div className="flex justify-between items-center mt-3"><b>{money(p.price)}</b><span className="text-xs opacity-65">★ {p.rating} ({p.reviews})</span></div><div className="flex gap-2 mt-4"><button onClick={()=>addCart(p)} className={`flex-1 border py-2.5 text-xs uppercase tracking-widest transition-colors hover:bg-[#c41e3a] hover:border-[#c41e3a] hover:text-[#fff8ee] ${dark?"border-[#d4af37]/70 text-[#ebd27c]":"border-[#d4af37] text-[#240c11]"}`}>Add to bag</button><button onClick={()=>toggleWish(p.id)} aria-label={wishlist.some((id)=>String(id)===String(p.id))?"Remove from wishlist":"Save to wishlist"} className={`border px-3 transition-colors ${wishlist.some((id)=>String(id)===String(p.id))?"text-[#c41e3a] border-[#c41e3a]":`${dark?"border-[#5a3926]":"border-[#e4cf9f]"} hover:border-[#d4af37] hover:text-[#c41e3a]`}`}><Heart/></button></div></article>)}</div>
+          )}
         </section>
       </main>
 
-      <footer className={`border-t px-5 py-14 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><div className="max-w-[1480px] mx-auto grid md:grid-cols-3 gap-8"><div><img src={LOGO_URL} alt="Swetha's Bridal Jewels" className="w-20 h-20 object-contain mb-3"/><h2 className="text-2xl uppercase tracking-[.08em]" style={{fontFamily:"Cormorant Garamond, serif"}}>Swetha's Bridal Jewels</h2></div><div><p className="text-sm opacity-65 leading-7">Modern jewelry, consciously made. Designed for daily rituals and lasting stories.</p><div className={`flex flex-wrap gap-5 mt-5 text-xs uppercase tracking-[.14em] ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}><a href="https://www.instagram.com/swethas_bridal_jewels/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><InstagramIcon/>Instagram</a><a href="https://l.instagram.com/?u=https%3A%2F%2Fwa.me%2Fmessage%2FMGTPOZBTXLZFP1&e=AUARNGKEixIJ64fMDqw676D72bVfmd7GCgEpQDI3Ck9q1suFCoz8gwPPl41KHiIScnwSgDBcILCIyTOqDzaW54RHQ8uvOnNiNeE3PwgVB8tl69pM6-cpVnNzUVkKq1E26OjYXHfexeIJXaBUkopS4g" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><WhatsAppIcon/>WhatsApp</a><a href="https://maps.apple.com/place?map=explore&address=41%2C+Subbarayan+Nagar%2C+Jagir+Ammapalayam%2C+Salem%2C+636302%2C+Tamil+Nadu%2C+India&coordinate=11.687227%2C78.118877&name=Dropped%2520Pin" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><MapsIcon/>Maps</a></div></div><div className="text-sm md:text-right opacity-75 leading-7"><p>41, Subbarayan Nagar</p><p>Jagir Ammapalayam</p><p>Salem, 636302</p><p>Tamil Nadu, India</p><a href="tel:+919962988118" className={dark?"text-[#ebd27c] hover:text-[#c41e3a]":"text-[#c41e3a] hover:text-[#9e162e]"}>9962988118</a></div></div></footer>
+      <footer className={`border-t px-5 py-14 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><div className="max-w-[1480px] mx-auto grid md:grid-cols-3 gap-8"><div><img src={LOGO_URL} alt="Swetha's Bridal Jewels" className="w-20 h-20 object-contain mb-3"/><h2 className="text-2xl uppercase tracking-[.08em]" style={{fontFamily:"Cormorant Garamond, serif"}}>Swetha's Bridal Jewels</h2></div><div><p className="text-sm opacity-65 leading-7">Modern jewelry, consciously made. Designed for daily rituals and lasting stories.</p><div className={`flex flex-wrap gap-5 mt-5 text-xs uppercase tracking-[.14em] ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}><a href="https://www.instagram.com/swethas_bridal_jewels/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><InstagramIcon/>Instagram</a><a href="https://wa.me/message/MGTPOZBTXLZFP1" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><WhatsAppIcon/>WhatsApp</a><a href="https://maps.apple.com/place?map=explore&address=41%2C+Subbarayan+Nagar%2C+Jagir+Ammapalayam%2C+Salem%2C+636302%2C+Tamil+Nadu%2C+India&coordinate=11.687227%2C78.118877&name=Dropped%2520Pin" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-[#c41e3a] transition-colors"><MapsIcon/>Maps</a></div></div><div className="text-sm md:text-right opacity-75 leading-7"><p>41, Subbarayan Nagar</p><p>Jagir Ammapalayam</p><p>Salem, 636302</p><p>Tamil Nadu, India</p><a href="tel:+919962988118" className={dark?"text-[#ebd27c] hover:text-[#c41e3a]":"text-[#c41e3a] hover:text-[#9e162e]"}>9962988118</a></div></div></footer>
 
-      {active&&<div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4" onClick={()=>setActive(null)}><div onClick={(e)=>e.stopPropagation()} className={`max-w-4xl w-full grid md:grid-cols-2 gap-7 p-6 border ${card}`}><img src={active.image} alt={active.name} className="w-full h-[480px] object-cover"/><div className="flex flex-col"><p className={`text-xs uppercase tracking-widest ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}>{active.category}</p><h2 className="text-4xl mt-3" style={{fontFamily:"Cormorant Garamond, serif"}}>{active.name}</h2><p className="text-xl mt-4">{money(active.price)}</p><p className="opacity-65 leading-7 mt-5">{active.description}</p><p className="text-sm mt-5"><b>Material:</b> {active.material}</p><button onClick={()=>{addCart(active);setActive(null)}} className="mt-auto btn-metallic-gold py-3 uppercase tracking-widest text-xs font-medium">Add to bag</button></div></div></div>}
-      {cartOpen&&<div className="fixed inset-0 z-[70] bg-black/60 flex justify-end" onClick={()=>setCartOpen(false)}><aside onClick={(e)=>e.stopPropagation()} className={`w-full max-w-md h-full flex flex-col border-l ${card}`}><div className={`p-5 border-b flex justify-between ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><b className="text-xl">Your bag ({cartCount})</b><button onClick={()=>setCartOpen(false)} className="hover:text-[#c41e3a]">×</button></div><div className="flex-1 overflow-y-auto p-5 space-y-4">{cart.length===0?<p className="opacity-60">Your bag is empty.</p>:cart.map((i)=>{const p=products.find((x)=>String(x.id)===String(i.productId));return p?<div key={i.productId} className={`flex gap-3 border-b pb-4 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><img src={p.image} alt="" className="w-20 h-20 object-cover"/><div className="flex-1"><b>{p.name}</b><p>{money(p.price)}</p><div className="mt-2 flex gap-3"><button onClick={()=>{const n=cart.map((x)=>x.productId===i.productId?{...x,quantity:x.quantity-1}:x).filter((x)=>x.quantity>0);setCart(n);saveCart(userId,n)}}>−</button><b>{i.quantity}</b><button onClick={()=>{const n=cart.map((x)=>x.productId===i.productId?{...x,quantity:x.quantity+1}:x);setCart(n);saveCart(userId,n)}}>+</button></div></div></div>:null})}</div>{cart.length>0&&<div className={`p-5 border-t ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><p className="text-xl mb-4">Subtotal <b>{money(subtotal)}</b></p><button onClick={checkout} className="w-full bg-[#c41e3a] hover:bg-[#9e162e] text-[#fff8ee] py-3 uppercase tracking-widest text-xs transition-colors">Checkout</button></div>}</aside></div>}
+      {active&&<div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4" onClick={()=>setActive(null)}><div onClick={(e)=>e.stopPropagation()} className={`max-w-4xl w-full grid md:grid-cols-2 gap-7 p-6 border relative ${card}`}><button type="button" onClick={()=>setActive(null)} aria-label="Close product details" className="absolute right-4 top-4 w-9 h-9 flex items-center justify-center hover:text-[#c41e3a]"><CloseIcon/></button><img src={active.image} alt={active.name} className="w-full h-[460px] object-cover"/><div className="flex flex-col"><p className={`text-xs uppercase tracking-widest ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}>{active.category}</p><h2 className="text-4xl mt-3" style={{fontFamily:"Cormorant Garamond, serif"}}>{active.name}</h2><p className="text-xl mt-4">{money(active.price)}</p><p className="opacity-65 leading-7 mt-4">{active.description}</p><p className="text-sm mt-4"><b>Material:</b> {active.material}</p><div className="mt-auto pt-6 flex gap-2"><button onClick={()=>{addCart(active);setActive(null)}} className="flex-1 btn-metallic-gold py-3 uppercase tracking-widest text-xs font-medium">Add to bag</button><button type="button" onClick={()=>toggleWish(active.id)} aria-label="Toggle wishlist" className={`border px-4 transition-colors ${wishlist.some((id)=>String(id)===String(active.id))?"text-[#c41e3a] border-[#c41e3a]":`${dark?"border-[#5a3926]":"border-[#e4cf9f]"} hover:border-[#d4af37]`}`}><Heart/></button></div></div></div></div>}
+      {wishlistOpen&&<div className="fixed inset-0 z-[70] bg-black/60 flex justify-end" onClick={()=>setWishlistOpen(false)}><aside onClick={(e)=>e.stopPropagation()} className={`w-full max-w-md h-full flex flex-col border-l ${card}`}><div className={`p-5 border-b flex justify-between items-center ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><b className="text-xl" style={{fontFamily:"Cormorant Garamond, serif"}}>Wishlist ({wishlistProducts.length})</b><button onClick={()=>setWishlistOpen(false)} aria-label="Close wishlist" className="hover:text-[#c41e3a]"><CloseIcon/></button></div><div className="flex-1 overflow-y-auto p-5 space-y-4">{wishlistProducts.length===0?<div className="py-12 text-center"><p className="opacity-65 mb-5">Your wishlist is empty.</p><button type="button" onClick={()=>{setWishlistOpen(false);navigateAll();}} className="btn-metallic-gold px-5 py-2.5 text-xs uppercase tracking-[0.16em] font-medium">Explore collection</button></div>:wishlistProducts.map((p)=><div key={p.id} className={`flex gap-3 border-b pb-4 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><img src={p.image} alt={p.name} className="w-20 h-20 object-cover shrink-0"/><div className="flex-1 min-w-0"><button type="button" onClick={()=>{setWishlistOpen(false);openProduct(p);}} className="text-left font-medium hover:text-[#c41e3a] truncate block w-full">{p.name}</button><p className="text-sm mt-0.5">{money(p.price)}</p><div className="mt-2.5 flex gap-2"><button type="button" onClick={()=>{addCart(p);toggleWish(p.id);}} className="flex-1 bg-[#c41e3a] hover:bg-[#9e162e] text-[#fff8ee] py-1.5 text-[10px] uppercase tracking-wider">Move to bag</button><button type="button" onClick={()=>toggleWish(p.id)} className={`border px-2.5 py-1.5 text-[10px] uppercase tracking-wider hover:border-[#c41e3a] hover:text-[#c41e3a] ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}>Remove</button></div></div></div>)}</div></aside></div>}
+      {cartOpen&&<div className="fixed inset-0 z-[70] bg-black/60 flex justify-end" onClick={()=>setCartOpen(false)}><aside onClick={(e)=>e.stopPropagation()} className={`w-full max-w-md h-full flex flex-col border-l ${card}`}><div className={`p-5 border-b flex justify-between items-center ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><b className="text-xl" style={{fontFamily:"Cormorant Garamond, serif"}}>Your bag ({cartCount})</b><button onClick={()=>setCartOpen(false)} aria-label="Close bag" className="hover:text-[#c41e3a]"><CloseIcon/></button></div><div className="flex-1 overflow-y-auto p-5 space-y-4">{cart.length===0?<div className="py-12 text-center"><p className="opacity-65 mb-5">Your bag is empty.</p><button type="button" onClick={()=>{setCartOpen(false);navigateAll();}} className="btn-metallic-gold px-5 py-2.5 text-xs uppercase tracking-[0.16em] font-medium">Explore collection</button></div>:cart.map((i)=>{const p=products.find((x)=>String(x.id)===String(i.productId));return p?<div key={i.productId} className={`flex gap-3 border-b pb-4 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><img src={p.image} alt={p.name} className="w-20 h-20 object-cover shrink-0"/><div className="flex-1 min-w-0"><div className="flex justify-between gap-2"><b className="truncate">{p.name}</b><span className="text-sm font-semibold shrink-0">{money(p.price*i.quantity)}</span></div><p className="text-xs opacity-65">{money(p.price)} each</p><div className="mt-2.5 flex items-center justify-between"><div className={`inline-flex items-center border ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><button type="button" className="px-2.5 py-1 hover:text-[#c41e3a]" onClick={()=>{const n=cart.map((x)=>x.productId===i.productId?{...x,quantity:x.quantity-1}:x).filter((x)=>x.quantity>0);setCart(n);saveCart(userId,n).catch((e)=>notify(e.message));}}>−</button><b className="px-2 text-xs">{i.quantity}</b><button type="button" className="px-2.5 py-1 hover:text-[#c41e3a]" onClick={()=>{const n=cart.map((x)=>x.productId===i.productId?{...x,quantity:x.quantity+1}:x);setCart(n);saveCart(userId,n).catch((e)=>notify(e.message));}}>+</button></div><button type="button" onClick={()=>removeCartItem(i.productId)} className="text-[10px] uppercase tracking-wider text-[#c41e3a] hover:underline">Remove</button></div></div></div>:null})}</div>{cart.length>0&&<div className={`p-5 border-t ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><div className="flex justify-between items-baseline mb-4"><span className="text-xs uppercase tracking-[0.16em] opacity-70">Subtotal</span><b className="text-2xl" style={{fontFamily:"Cormorant Garamond, serif"}}>{money(subtotal)}</b></div><button onClick={checkout} className="w-full bg-[#c41e3a] hover:bg-[#9e162e] text-[#fff8ee] py-3 uppercase tracking-widest text-xs transition-colors">Checkout</button></div>}</aside></div>}
+      {confirmedOrder&&<div className="fixed inset-0 z-[75] bg-black/70 flex items-center justify-center p-4" onClick={()=>setConfirmedOrder(null)}><div onClick={(e)=>e.stopPropagation()} className={`max-w-lg w-full p-7 sm:p-8 border shadow-2xl text-center ${card}`}><p className={`text-[10px] uppercase tracking-[0.26em] mb-2 ${dark?"text-[#ebd27c]":"text-[#a67c1a]"}`}>Order Confirmed</p><h2 className="text-4xl font-normal mb-2" style={{fontFamily:"Cormorant Garamond, serif"}}>Thank you for your order</h2><p className="text-xs opacity-70 mb-5">Reference: <span className="font-mono">{confirmedOrder.id}</span></p><div className={`text-left border p-4 mb-6 space-y-1.5 text-sm ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><p>{confirmedOrder.items?.map((i)=>`${i.quantity}× ${i.name}`).join(", ")}</p><p className="text-xs uppercase tracking-wider opacity-70 pt-1">Status: {confirmedOrder.status||"confirmed"} · Total: <b className="opacity-100">{money(Number(confirmedOrder.subtotal||0))}</b></p></div><div className="flex gap-3"><button type="button" onClick={()=>{setConfirmedOrder(null);setOrdersOpen(true);}} className={`flex-1 border py-2.5 text-xs uppercase tracking-[0.14em] hover:border-[#d4af37] ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}>View Orders</button><button type="button" onClick={()=>setConfirmedOrder(null)} className="flex-1 btn-metallic-gold py-2.5 text-xs uppercase tracking-[0.14em] font-medium">Continue Shopping</button></div></div></div>}
       {ordersOpen&&<div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4" onClick={()=>setOrdersOpen(false)}><div onClick={(e)=>e.stopPropagation()} className={`max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 border ${card}`}><div className="flex justify-between mb-5"><h2 className="text-3xl" style={{fontFamily:"Cormorant Garamond, serif"}}>Your orders</h2><button onClick={()=>setOrdersOpen(false)} className="hover:text-[#c41e3a]">×</button></div>{!authUser?<p>Sign in to view orders.</p>:orders.length===0?<p>No orders yet.</p>:orders.map((o)=><div key={o.id} className={`border p-4 mb-3 ${dark?"border-[#5a3926]":"border-[#e4cf9f]"}`}><b>{o.id}</b><p className="text-sm opacity-65">{o.status} · {money(o.subtotal)}</p><p className="text-sm mt-2">{o.items?.map((i)=>`${i.quantity}× ${i.name}`).join(", ")}</p></div>)}</div></div>}
       {authOpen&&<Suspense fallback={null}><AuthModal onClose={()=>setAuthOpen(false)} onAuthenticated={(u)=>{setAuthUser(u);notify(`Welcome, ${u.name}`)}}/></Suspense>}
       {toast&&<div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[90] bg-[#2b0b12] text-[#f5e3a8] border border-[#d4af37]/60 px-5 py-3 text-sm shadow-xl">{toast}</div>}

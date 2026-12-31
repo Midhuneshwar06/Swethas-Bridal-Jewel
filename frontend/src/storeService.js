@@ -62,13 +62,33 @@ export const saveCart = async (userId, cart) => {
   writeLocal("cart", cart);
   writeOwner("cart", userId || "guest");
   if (!hasSupabaseConfig || !userId) return;
-  const { error: deleteError } = await supabase.from("cart_items").delete().eq("user_id", userId);
-  if (deleteError) throw deleteError;
   if (cart.length) {
-    const { error } = await supabase.from("cart_items").insert(
-      cart.map((item) => ({ user_id: userId, product_id: item.productId, quantity: item.quantity }))
-    );
-    if (error) throw error;
+    const rows = cart.map((item) => ({
+      user_id: userId,
+      product_id: item.productId,
+      quantity: item.quantity
+    }));
+    const { error: upsertError } = await supabase
+      .from("cart_items")
+      .upsert(rows, { onConflict: "user_id,product_id" });
+    if (upsertError) throw upsertError;
+  }
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("cart_items")
+    .select("product_id")
+    .eq("user_id", userId);
+  if (fetchError) throw fetchError;
+  const keepIds = new Set(cart.map((item) => String(item.productId)));
+  const staleIds = (existingRows || [])
+    .map((row) => row.product_id)
+    .filter((id) => !keepIds.has(String(id)));
+  if (staleIds.length) {
+    const { error: deleteError } = await supabase
+      .from("cart_items")
+      .delete()
+      .eq("user_id", userId)
+      .in("product_id", staleIds);
+    if (deleteError) throw deleteError;
   }
 };
 
@@ -94,14 +114,33 @@ export const loadWishlist = async (userId) => {
 };
 
 export const saveWishlist = async (userId, ids) => {
-  writeLocal("wishlist", ids);
+  const uniqueIds = [...new Set(ids)];
+  writeLocal("wishlist", uniqueIds);
   writeOwner("wishlist", userId || "guest");
   if (!hasSupabaseConfig || !userId) return;
-  const { error: deleteError } = await supabase.from("wishlists").delete().eq("user_id", userId);
-  if (deleteError) throw deleteError;
-  if (ids.length) {
-    const { error } = await supabase.from("wishlists").insert(ids.map((id) => ({ user_id: userId, product_id: id })));
-    if (error) throw error;
+  if (uniqueIds.length) {
+    const rows = uniqueIds.map((id) => ({ user_id: userId, product_id: id }));
+    const { error: upsertError } = await supabase
+      .from("wishlists")
+      .upsert(rows, { onConflict: "user_id,product_id" });
+    if (upsertError) throw upsertError;
+  }
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("wishlists")
+    .select("product_id")
+    .eq("user_id", userId);
+  if (fetchError) throw fetchError;
+  const keepIds = new Set(uniqueIds.map((id) => String(id)));
+  const staleIds = (existingRows || [])
+    .map((row) => row.product_id)
+    .filter((id) => !keepIds.has(String(id)));
+  if (staleIds.length) {
+    const { error: deleteError } = await supabase
+      .from("wishlists")
+      .delete()
+      .eq("user_id", userId)
+      .in("product_id", staleIds);
+    if (deleteError) throw deleteError;
   }
 };
 
@@ -180,6 +219,24 @@ export const loadAllOrders = async () => {
   }
 
   return (ordersData || []).map((order) => enrichOrderCustomerName(order, profileMap));
+};
+
+export const updateOrderStatus = async (orderId, status) => {
+  if (!hasSupabaseConfig) {
+    const orders = readLocal("orders", []).map((order) =>
+      String(order.id) === String(orderId) ? { ...order, status } : order
+    );
+    writeLocal("orders", orders);
+    return { id: orderId, status };
+  }
+  const { data, error } = await supabase
+    .from("orders")
+    .update({ status })
+    .eq("id", orderId)
+    .select("id,status")
+    .single();
+  if (error) throw error;
+  return data;
 };
 
 export const loadAllProfiles = async () => {

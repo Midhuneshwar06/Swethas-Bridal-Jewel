@@ -110,7 +110,19 @@ export const addProduct = async (product) => {
   if (!hasSupabaseConfig) return { ...product, id: `local-${Date.now()}` };
   const { data, error } = await supabase.from("products").insert(product).select().single();
   if (error) throw error;
-  return data;
+  return { ...data, image: resolveProductImage(data.image) };
+};
+
+export const updateProduct = async (id, updates) => {
+  if (!hasSupabaseConfig) return { id, ...updates };
+  const { data, error } = await supabase
+    .from("products")
+    .update(updates)
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw error;
+  return { ...data, image: resolveProductImage(data.image) };
 };
 
 export const removeProduct = async (id) => {
